@@ -1,0 +1,27 @@
+{
+  "camera": {
+    "width": 320,
+    "height": 240,
+    "framerate": 60
+  },
+  "detection": {
+    "glint_threshold_percentile": 99,
+    "pupil_min_radius": 8,
+    "pupil_max_radius": 40,
+    "pupil_circularity_min": 0.6
+  },
+  "smoothing": {
+    "alpha": 0.3
+  },
+  "dwell": {
+    "duration_ms": 1000,
+    "radius_px": 30
+  },
+  "ir_leds": {
+    "gpio_pins": [17, 27],
+    "brightness_pwm": 100
+  },
+  "serial": {
+    "baud_rate": 115200
+  }
+}

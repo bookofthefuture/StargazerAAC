@@ -1,0 +1,15 @@
+[Unit]
+Description=EyeGaze USB Gadget Setup
+After=local-fs.target
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/eyegaze-tracker/setup/gadget_setup.sh
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=eyegaze-gadget
+
+[Install]
+WantedBy=multi-user.target

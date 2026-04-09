@@ -1,0 +1,69 @@
+name: Build SD Card Image
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g. v1.0.0)'
+        required: true
+        default: 'dev'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install pi-gen dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            coreutils quilt parted qemu-user-static debootstrap zerofree \
+            zip dosfstools libarchive-tools libcap2-bin grep rsync xz-utils \
+            file git curl bc
+
+      - name: Build image
+        run: |
+          cd eyegaze-tracker/image
+          bash build.sh --version ${{ steps.version.outputs.version }}
+
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eyegaze-tracker-${{ steps.version.outputs.version }}
+          path: eyegaze-tracker/dist/*.img.gz
+          retention-days: 30
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: eyegaze-tracker/dist/*.img.gz
+          body: |
+            ## EyeGaze Tracker ${{ steps.version.outputs.version }}
+
+            Flash `eyegaze-tracker-${{ steps.version.outputs.version }}.img.gz` to a microSD card
+            using [Raspberry Pi Imager](https://www.raspberrypi.com/software/) or Balena Etcher.
+
+            **Hardware required:**
+            - Raspberry Pi Zero 2W
+            - Pi NoIR camera module
+            - IR LEDs (850nm) on GPIO17 and GPIO27
+            - USB-C OTG cable to Android tablet
+
+            No configuration required — flash, insert, plug in, done.

@@ -1,0 +1,31 @@
+[Unit]
+Description=EyeGaze Tracker Service
+After=local-fs.target
+RequiresMountsFor=/run/eyegaze
+# Explicit ordering after gadget setup (oneshot service)
+After=eyegaze-gadget.service
+Requires=eyegaze-gadget.service
+
+[Service]
+Type=simple
+User=eyegaze
+WorkingDirectory=/opt/eyegaze-tracker/tracker
+ExecStart=/opt/eyegaze-tracker/venv/bin/python main.py
+Restart=always
+RestartSec=2
+
+# Systemd watchdog — restart if tracker hangs for more than 10 seconds
+WatchdogSec=10
+NotifyAccess=main
+
+# Logging to journal only (no file I/O — compatible with read-only rootfs)
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=eyegaze-tracker
+
+# Resource limits
+MemoryMax=256M
+CPUAccounting=yes
+
+[Install]
+WantedBy=multi-user.target

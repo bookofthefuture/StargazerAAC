@@ -1,0 +1,10 @@
+python3-pip
+python3-venv
+python3-libcamera
+python3-picamera2
+python3-opencv
+python3-gpiozero
+python3-rpi.gpio
+python3-sdnotify
+libatlas-base-dev
+overlayroot
