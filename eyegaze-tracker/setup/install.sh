@@ -3,13 +3,28 @@
 #
 # Run as root on the Pi after first boot, or called from the pi-gen stage.
 # Idempotent — safe to run multiple times.
+#
+# Usage:
+#   sudo bash install.sh             # development mode (default)
+#   sudo bash install.sh --production  # locks down for deployment
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(dirname "${SCRIPT_DIR}")"
 INSTALL_DIR="/opt/eyegaze-tracker"
 SERVICE_USER="eyegaze"
+PRODUCTION=false
 
-echo "=== EyeGaze Tracker Install ==="
+for arg in "$@"; do
+    [[ "${arg}" == "--production" ]] && PRODUCTION=true
+done
+
+if ${PRODUCTION}; then
+    echo "=== EyeGaze Tracker Install (PRODUCTION) ==="
+else
+    echo "=== EyeGaze Tracker Install (development) ==="
+fi
 
 # ------------------------------------------------------------------
 # System packages
@@ -24,7 +39,7 @@ apt-get install -y --no-install-recommends \
     python3-gpiozero \
     python3-rpi.gpio \
     python3-sdnotify \
-    libatlas-base-dev \
+    libopenblas-dev \
     libopencv-dev
 
 # ------------------------------------------------------------------
@@ -41,8 +56,8 @@ usermod -aG video,gpio,dialout "${SERVICE_USER}"
 # Install tracker code
 # ------------------------------------------------------------------
 mkdir -p "${INSTALL_DIR}"
-cp -r tracker config "${INSTALL_DIR}/"
-cp -r setup "${INSTALL_DIR}/"
+cp -r "${REPO_DIR}/tracker" "${REPO_DIR}/config" "${INSTALL_DIR}/"
+cp -r "${REPO_DIR}/setup" "${INSTALL_DIR}/"
 chmod +x "${INSTALL_DIR}/setup/gadget_setup.sh"
 
 # ------------------------------------------------------------------
@@ -57,7 +72,6 @@ python3 -m venv --system-site-packages "${INSTALL_DIR}/venv"
 mkdir -p /run/eyegaze
 chown "${SERVICE_USER}:${SERVICE_USER}" /run/eyegaze
 
-# Add tmpfs mount to fstab if not already present
 if ! grep -q "eyegaze" /etc/fstab; then
     echo "tmpfs /run/eyegaze tmpfs defaults,noatime,size=4m 0 0" >> /etc/fstab
 fi
@@ -70,25 +84,11 @@ if [ ! -f "${CONFIG_TXT}" ]; then
     CONFIG_TXT="/boot/config.txt"
 fi
 
-if ! grep -q "dtoverlay=dwc2" "${CONFIG_TXT}"; then
+if ! grep -q "^dtoverlay=dwc2$" "${CONFIG_TXT}"; then
     echo "dtoverlay=dwc2" >> "${CONFIG_TXT}"
 fi
-if ! grep -q "^dtoverlay=dwc2" /etc/modules 2>/dev/null; then
+if ! grep -q "^dwc2" /etc/modules 2>/dev/null; then
     echo "dwc2" >> /etc/modules
-fi
-
-# Fast boot settings
-if ! grep -q "boot_delay=0" "${CONFIG_TXT}"; then
-    echo "boot_delay=0" >> "${CONFIG_TXT}"
-    echo "disable_splash=1" >> "${CONFIG_TXT}"
-fi
-
-# ------------------------------------------------------------------
-# Read-only root filesystem via overlayfs
-# ------------------------------------------------------------------
-if ! grep -q "overlayroot" /etc/fstab 2>/dev/null; then
-    apt-get install -y --no-install-recommends overlayroot
-    echo 'overlayroot="tmpfs"' >> /etc/overlayroot.conf
 fi
 
 # ------------------------------------------------------------------
@@ -102,14 +102,12 @@ systemctl enable eyegaze-gadget.service
 systemctl enable eyegaze-tracker.service
 
 # ------------------------------------------------------------------
-# Disable unnecessary services for fast boot
+# Disable unnecessary services (always safe to remove)
 # ------------------------------------------------------------------
-DISABLE_SERVICES=(
+DISABLE_ALWAYS=(
     bluetooth
     hciuart
-    avahi-daemon
     triggerhappy
-    wpa_supplicant
     ModemManager
     apt-daily
     apt-daily-upgrade
@@ -117,9 +115,38 @@ DISABLE_SERVICES=(
     e2scrub_all
 )
 
-for svc in "${DISABLE_SERVICES[@]}"; do
+for svc in "${DISABLE_ALWAYS[@]}"; do
     systemctl disable "${svc}" 2>/dev/null || true
     systemctl mask "${svc}" 2>/dev/null || true
 done
 
-echo "=== Install complete. Reboot to activate. ==="
+# ------------------------------------------------------------------
+# Production-only hardening
+# ------------------------------------------------------------------
+if ${PRODUCTION}; then
+    # Fast boot
+    if ! grep -q "boot_delay=0" "${CONFIG_TXT}"; then
+        echo "boot_delay=0" >> "${CONFIG_TXT}"
+        echo "disable_splash=1" >> "${CONFIG_TXT}"
+    fi
+
+    # Read-only root filesystem via overlayfs
+    if ! grep -q "overlayroot" /etc/overlayroot.conf 2>/dev/null; then
+        apt-get install -y --no-install-recommends overlayroot
+        echo 'overlayroot="tmpfs"' >> /etc/overlayroot.conf
+    fi
+
+    # Disable WiFi and mDNS (device communicates via USB gadget only)
+    for svc in wpa_supplicant avahi-daemon; do
+        systemctl disable "${svc}" 2>/dev/null || true
+        systemctl mask "${svc}" 2>/dev/null || true
+    done
+
+    echo "=== Install complete (production). Reboot to activate. ==="
+else
+    echo ""
+    echo "  Development mode: WiFi and avahi-daemon left enabled."
+    echo "  Run with --production when ready to deploy."
+    echo ""
+    echo "=== Install complete. Reboot to activate. ==="
+fi

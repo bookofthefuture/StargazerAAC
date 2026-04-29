@@ -119,12 +119,11 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
     else:
         camera = CameraCapture(cam_cfg["width"], cam_cfg["height"], cam_cfg["framerate"])
 
-    # Signal systemd we're ready
-    _sd_notify("READY=1")
     logger.info("Tracker ready — entering main loop")
 
     # --- Shutdown handling ---
     shutdown = False
+    ready_sent = False
 
     def _handle_signal(signum, frame):
         nonlocal shutdown
@@ -144,6 +143,11 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
     for gray in camera.frames():
         if shutdown:
             break
+
+        # Signal ready on first successful frame
+        if not ready_sent:
+            _sd_notify("READY=1")
+            ready_sent = True
 
         result = detector.detect(gray)
 

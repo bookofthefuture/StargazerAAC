@@ -7,15 +7,15 @@ After=eyegaze-gadget.service
 Requires=eyegaze-gadget.service
 
 [Service]
-Type=simple
+Type=notify
 User=eyegaze
 WorkingDirectory=/opt/eyegaze-tracker/tracker
 ExecStart=/opt/eyegaze-tracker/venv/bin/python main.py
 Restart=always
 RestartSec=2
 
-# Systemd watchdog — restart if tracker hangs for more than 10 seconds
-WatchdogSec=10
+# Systemd watchdog — restart if tracker hangs (generous timeout to allow camera init on Pi Zero)
+WatchdogSec=30
 NotifyAccess=main
 
 # Logging to journal only (no file I/O — compatible with read-only rootfs)

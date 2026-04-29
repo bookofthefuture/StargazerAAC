@@ -6,10 +6,22 @@ restarts on failure without crashing the service.
 """
 
 import logging
+import os
 import time
 from typing import Generator
 
 import numpy as np
+
+try:
+    import sdnotify
+    _sd = sdnotify.SystemdNotifier()
+except ImportError:
+    _sd = None
+
+
+def _watchdog_keepalive():
+    if _sd is not None:
+        _sd.notify("WATCHDOG=1")
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +67,7 @@ class CameraCapture:
             except Exception as exc:
                 logger.warning("Camera error, restarting: %s", exc)
                 self._stop()
+                _watchdog_keepalive()
                 time.sleep(1.0)
 
     def _stop(self):

@@ -29,14 +29,65 @@ This runs the detector with your laptop webcam and displays a debug window showi
 
 ### Pi Zero deployment
 
-Flash the latest `.img.gz` release to a microSD card. No further setup required.
+#### Option A — pre-built image (easiest)
 
-Or, on a fresh Pi OS Lite install:
+Flash the latest `.img.gz` release to a microSD card using Raspberry Pi Imager or Balena Etcher. No further setup required — the tracker starts automatically on boot.
+
+#### Option B — manual install from Pi OS Lite
+
+**1. Flash Pi OS Lite 64-bit**
+
+Download [Raspberry Pi OS Lite (64-bit)](https://www.raspberrypi.com/software/operating-systems/) and flash it to a microSD card. In Raspberry Pi Imager, use the gear icon (⚙) to pre-configure:
+
+- Hostname: `eyegaze`
+- Enable SSH (password or public key)
+- Set username/password
+
+**2. First boot**
+
+Insert the card, power the Pi from a normal USB power supply (not the OTG port), and SSH in:
+
+```bash
+ssh pi@eyegaze.local
+```
+
+**3. Clone the repo**
+
+```bash
+git clone https://github.com/bookofthefuture/stargazer.git
+cd stargazer
+```
+
+**4. Run the install script**
 
 ```bash
 sudo bash eyegaze-tracker/setup/install.sh
+```
+
+This will:
+- Install system packages (`python3-picamera2`, `python3-opencv`, `python3-gpiozero`, etc.)
+- Create a dedicated `eyegaze` service user with access to video/GPIO/serial hardware
+- Copy tracker code to `/opt/eyegaze-tracker/`
+- Enable USB gadget mode (`dtoverlay=dwc2` in `/boot/firmware/config.txt`)
+- Set up a read-only overlay root filesystem (eliminates SD card wear and fsck delays)
+- Disable unnecessary services (bluetooth, Wi-Fi, avahi, etc.) for fast boot
+- Install and enable systemd units: `eyegaze-gadget.service` + `eyegaze-tracker.service`
+
+**5. Reboot**
+
+```bash
 sudo reboot
 ```
+
+After reboot, connect the Pi's USB port (not the power port) to the Android tablet via a USB-C OTG cable. The Pi presents as a composite USB device: an absolute pointing device (gaze → cursor) and a CDC ACM serial port (calibration).
+
+**IR LEDs**
+
+Wire IR LEDs (850 nm recommended) with current-limiting resistors to:
+- **GPIO 17** (pin 11)
+- **GPIO 27** (pin 13)
+
+The tracker drives them at boot via PWM. Brightness is configurable in `config/defaults.json`.
 
 ### Repository structure
 
