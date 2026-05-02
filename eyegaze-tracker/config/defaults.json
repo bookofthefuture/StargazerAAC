@@ -1,14 +1,16 @@
 {
   "camera": {
-    "width": 320,
-    "height": 240,
-    "framerate": 60
+    "width": 640,
+    "height": 480,
+    "framerate": 60,
+    "rotation": 180
   },
   "detection": {
-    "glint_threshold_percentile": 99,
-    "pupil_min_radius": 8,
-    "pupil_max_radius": 40,
-    "pupil_circularity_min": 0.6
+    "glint_threshold_percentile": 97,
+    "pupil_min_radius": 4,
+    "pupil_max_radius": 80,
+    "pupil_circularity_min": 0.6,
+    "adaptive_block_size": 51
   },
   "smoothing": {
     "alpha": 0.3

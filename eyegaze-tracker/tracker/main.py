@@ -70,6 +70,7 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
         pupil_min_radius=det_cfg["pupil_min_radius"],
         pupil_max_radius=det_cfg["pupil_max_radius"],
         pupil_circularity_min=det_cfg["pupil_circularity_min"],
+        adaptive_block_size=det_cfg.get("adaptive_block_size", 31),
     )
     smoother = EMAFilter(alpha=smo_cfg["alpha"])
     hid = HIDOutput()
@@ -117,7 +118,7 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
     if use_webcam:
         camera = WebcamCapture(cam_cfg["width"], cam_cfg["height"], cam_cfg["framerate"])
     else:
-        camera = CameraCapture(cam_cfg["width"], cam_cfg["height"], cam_cfg["framerate"])
+        camera = CameraCapture(cam_cfg["width"], cam_cfg["height"], cam_cfg["framerate"], cam_cfg.get("rotation", 0))
 
     logger.info("Tracker ready — entering main loop")
 
@@ -136,9 +137,35 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
     fps_frames = 0
     fps_t0 = time.monotonic()
     fps = 0.0
+    stats_t0 = time.monotonic()
+
+    mjpeg_frame: list = [None]  # shared between main loop and HTTP server
 
     if debug:
+        import threading
         import cv2
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class MJPEGHandler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass  # suppress request logs
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                self.end_headers()
+                try:
+                    while True:
+                        jpg = mjpeg_frame[0]
+                        if jpg is not None:
+                            self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
+                        time.sleep(0.05)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        stream_server = HTTPServer(("0.0.0.0", 8080), MJPEGHandler)
+        threading.Thread(target=stream_server.serve_forever, daemon=True, name="mjpeg").start()
+        logger.info("MJPEG stream: http://192.168.57.139:8080")
 
     for gray in camera.frames():
         if shutdown:
@@ -151,13 +178,26 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
 
         result = detector.detect(gray)
 
-        # FPS tracking
+        # FPS tracking + periodic stats log
         fps_frames += 1
         now = time.monotonic()
         if now - fps_t0 >= 1.0:
             fps = fps_frames / (now - fps_t0)
             fps_frames = 0
             fps_t0 = now
+        if now - stats_t0 >= 2.0:
+            logger.info("confidence=%.2f fps=%.0f glint=%s pupil=%s",
+                        result.confidence, fps,
+                        result.glint and f"({result.glint[0]:.0f},{result.glint[1]:.0f})",
+                        result.pupil and f"({result.pupil[0]:.0f},{result.pupil[1]:.0f})")
+            stats_t0 = now
+
+        # Debug visualisation — always encode so stream shows even when not tracking
+        if debug:
+            bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)  # type: ignore[name-defined]
+            vis = detector.draw_debug(bgr, result)
+            _, jpg = cv2.imencode(".jpg", vis)  # type: ignore[name-defined]
+            mjpeg_frame[0] = jpg.tobytes()
 
         # Serial: tracking event (every frame, rate limited by camera)
         serial.send_tracking(result.glint, result.pupil, result.confidence, fps)
@@ -193,20 +233,13 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
         # Systemd watchdog keepalive
         _sd_notify("WATCHDOG=1")
 
-        # Debug visualisation (dev only — never runs in production service)
-        if debug:
-            bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)  # type: ignore[name-defined]
-            vis = detector.draw_debug(bgr, result)
-            cv2.imshow("EyeGaze Debug", vis)  # type: ignore[name-defined]
-            if cv2.waitKey(1) & 0xFF == ord("q"):  # type: ignore[name-defined]
-                break
 
     # Cleanup
     camera.stop()
     hid.close()
     serial.stop()
     if debug:
-        cv2.destroyAllWindows()
+        stream_server.shutdown()
     logger.info("Tracker shut down cleanly")
 
 
@@ -218,7 +251,7 @@ def main() -> None:
         help="Path to config JSON",
     )
     parser.add_argument("--webcam", action="store_true", help="Use webcam instead of Pi camera (dev mode)")
-    parser.add_argument("--debug", action="store_true", help="Show OpenCV debug window (requires X11)")
+    parser.add_argument("--debug", action="store_true", help="Stream annotated frames as MJPEG on port 8080")
     parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
     args = parser.parse_args()
 

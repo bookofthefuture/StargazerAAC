@@ -29,24 +29,29 @@ logger = logging.getLogger(__name__)
 class CameraCapture:
     """Captures frames from the Pi NoIR camera via picamera2."""
 
-    def __init__(self, width: int, height: int, framerate: int):
+    def __init__(self, width: int, height: int, framerate: int, rotation: int = 0):
         self.width = width
         self.height = height
         self.framerate = framerate
+        self.rotation = rotation
         self._camera = None
 
     def _init_camera(self):
         # Import here so the module can be imported on non-Pi hardware
         # (e.g. for unit testing detector.py with a webcam).
+        from libcamera import Transform
         from picamera2 import Picamera2
 
         if not Picamera2.global_camera_info():
             raise RuntimeError("No camera detected — check CSI cable and connector")
 
+        hflip = self.rotation in (180, 270)
+        vflip = self.rotation in (180, 90)
         cam = Picamera2()
         config = cam.create_video_configuration(
             main={"size": (self.width, self.height), "format": "YUV420"},
             controls={"FrameRate": float(self.framerate)},
+            transform=Transform(hflip=hflip, vflip=vflip),
         )
         cam.configure(config)
         cam.start()

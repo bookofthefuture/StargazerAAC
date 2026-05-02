@@ -43,11 +43,13 @@ class PCRDetector:
         pupil_min_radius: int = 8,
         pupil_max_radius: int = 40,
         pupil_circularity_min: float = 0.6,
+        adaptive_block_size: int = 31,
     ):
         self.glint_threshold_percentile = glint_threshold_percentile
         self.pupil_min_radius = pupil_min_radius
         self.pupil_max_radius = pupil_max_radius
         self.pupil_circularity_min = pupil_circularity_min
+        self.adaptive_block_size = adaptive_block_size
 
     # ------------------------------------------------------------------
     # Public API
@@ -127,7 +129,7 @@ class PCRDetector:
             255,
             cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
             cv2.THRESH_BINARY_INV,
-            blockSize=31,
+            blockSize=self.adaptive_block_size,
             C=10,
         )
 
