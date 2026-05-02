@@ -40,6 +40,9 @@ class CameraCapture:
         # (e.g. for unit testing detector.py with a webcam).
         from picamera2 import Picamera2
 
+        if not Picamera2.global_camera_info():
+            raise RuntimeError("No camera detected — check CSI cable and connector")
+
         cam = Picamera2()
         config = cam.create_video_configuration(
             main={"size": (self.width, self.height), "format": "YUV420"},

@@ -37,6 +37,7 @@ class SerialProtocol:
         self._file = None
         self._reader_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
+        self._logged_unavailable = False
 
     # ------------------------------------------------------------------
     # Connection management
@@ -60,8 +61,12 @@ class SerialProtocol:
         try:
             # Open in raw text mode; the OS handles CDC ACM framing.
             self._file = open(self.device_path, "r+", buffering=1)
+            self._logged_unavailable = False
+            logger.info("Serial device opened: %s", self.device_path)
         except OSError as exc:
-            logger.warning("Cannot open serial device %s: %s", self.device_path, exc)
+            if not self._logged_unavailable:
+                logger.warning("Serial device unavailable (%s) — will retry silently", exc)
+                self._logged_unavailable = True
 
     def _close(self) -> None:
         if self._file is not None:
