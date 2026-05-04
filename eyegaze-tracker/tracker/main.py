@@ -139,33 +139,64 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
     fps = 0.0
     stats_t0 = time.monotonic()
 
-    mjpeg_frame: list = [None]  # shared between main loop and HTTP server
+    mjpeg_frame: list = [None]  # shared between main loop and MJPEG server
 
     if debug:
+        import socket as _socket
         import threading
         import cv2
-        from http.server import BaseHTTPRequestHandler, HTTPServer
 
-        class MJPEGHandler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass  # suppress request logs
+        _HTML = (
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n"
+            b"<html><body style='background:#000;margin:0'>"
+            b"<img src='/stream' style='width:100%'>"
+            b"</body></html>"
+        )
 
-            def do_GET(self):
-                self.send_response(200)
-                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
-                self.end_headers()
+        def _mjpeg_client(conn: _socket.socket) -> None:
+            try:
+                conn.sendall(
+                    b"HTTP/1.1 200 OK\r\n"
+                    b"Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
+                    b"Cache-Control: no-cache\r\n"
+                    b"\r\n"
+                )
+                while True:
+                    jpg = mjpeg_frame[0]
+                    if jpg is not None:
+                        conn.sendall(
+                            b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
+                            + jpg
+                            + b"\r\n"
+                        )
+                    time.sleep(0.05)
+            except OSError:
+                pass
+            finally:
                 try:
-                    while True:
-                        jpg = mjpeg_frame[0]
-                        if jpg is not None:
-                            self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
-                        time.sleep(0.05)
-                except (BrokenPipeError, ConnectionResetError):
+                    conn.close()
+                except OSError:
                     pass
 
-        stream_server = HTTPServer(("0.0.0.0", 8080), MJPEGHandler)
-        threading.Thread(target=stream_server.serve_forever, daemon=True, name="mjpeg").start()
-        logger.info("MJPEG stream: http://192.168.57.139:8080")
+        def _mjpeg_server() -> None:
+            srv = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+            srv.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+            srv.bind(("0.0.0.0", 8080))
+            srv.listen(4)
+            while True:
+                try:
+                    conn, _ = srv.accept()
+                    req = conn.recv(4096)
+                    if b"/stream" in req:
+                        threading.Thread(target=_mjpeg_client, args=(conn,), daemon=True).start()
+                    else:
+                        conn.sendall(_HTML)
+                        conn.close()
+                except OSError:
+                    break
+
+        threading.Thread(target=_mjpeg_server, daemon=True, name="mjpeg").start()
+        logger.info("MJPEG stream: http://<pi-ip>:8080")
 
     for gray in camera.frames():
         if shutdown:
@@ -238,8 +269,6 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
     camera.stop()
     hid.close()
     serial.stop()
-    if debug:
-        stream_server.shutdown()
     logger.info("Tracker shut down cleanly")
 
 

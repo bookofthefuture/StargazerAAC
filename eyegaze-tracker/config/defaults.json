@@ -3,7 +3,7 @@
     "width": 640,
     "height": 480,
     "framerate": 60,
-    "rotation": 180
+    "rotation": 0
   },
   "detection": {
     "glint_threshold_percentile": 97,
