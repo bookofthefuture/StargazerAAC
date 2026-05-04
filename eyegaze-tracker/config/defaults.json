@@ -7,10 +7,18 @@
   },
   "detection": {
     "glint_threshold_percentile": 97,
+    "glint_max_area": 200,
+    "glint_min_separation": 15,
+    "glint_max_separation": 300,
+    "glint_max_pupil_dist": 120,
+    "lock_radius": 80,
+    "lock_timeout_frames": 60,
+    "roi": [0.2, 0.2, 0.6, 0.6],
     "pupil_min_radius": 4,
     "pupil_max_radius": 80,
     "pupil_circularity_min": 0.6,
-    "adaptive_block_size": 51
+    "adaptive_block_size": 51,
+    "sclera_min_brightness_delta": 30
   },
   "smoothing": {
     "alpha": 0.3

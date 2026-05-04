@@ -67,11 +67,21 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
     calibration = CalibrationManager()
     detector = PCRDetector(
         glint_threshold_percentile=det_cfg["glint_threshold_percentile"],
+        glint_max_area=det_cfg.get("glint_max_area", 200),
+        glint_min_separation=det_cfg.get("glint_min_separation", 15),
+        glint_max_separation=det_cfg.get("glint_max_separation", 300),
+        glint_max_pupil_dist=det_cfg.get("glint_max_pupil_dist", 120),
+        lock_radius=det_cfg.get("lock_radius", 80),
+        lock_timeout_frames=det_cfg.get("lock_timeout_frames", 10),
+        sclera_min_brightness_delta=det_cfg.get("sclera_min_brightness_delta", 30.0),
         pupil_min_radius=det_cfg["pupil_min_radius"],
         pupil_max_radius=det_cfg["pupil_max_radius"],
         pupil_circularity_min=det_cfg["pupil_circularity_min"],
         adaptive_block_size=det_cfg.get("adaptive_block_size", 31),
     )
+    roi = det_cfg.get("roi")
+    if roi:
+        detector.roi = tuple(roi)
     smoother = EMAFilter(alpha=smo_cfg["alpha"])
     hid = HIDOutput()
 
