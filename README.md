@@ -9,6 +9,8 @@ Open-source, low-cost eye gaze input and AAC (Augmentative and Alternative Commu
 | [`eyegaze-tracker/`](eyegaze-tracker/) | Pi Zero 2W firmware — eye tracking, USB HID output |
 | `eyegaze-aac/` | Android app — AAC symbol grid, calibration, TTS *(coming soon)* |
 
+Hardware status, and notes on moving off the Pi: [`docs/hardware-notes.md`](docs/hardware-notes.md).
+
 ## How it works
 
 A Raspberry Pi Zero 2W with a Pi NoIR camera and IR LEDs tracks the user's eye using the Pupil Corneal Reflection (PCR) technique. The Pi presents itself as a USB absolute pointing device — Android sees it as a mouse, no special drivers needed. A dwell selection mechanism (hold gaze steady for ~1 second) replaces clicking.
