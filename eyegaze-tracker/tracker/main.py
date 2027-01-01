@@ -27,6 +27,8 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+DEBUG_TCP_PORT = 9000
+
 
 def _sd_notify(msg: str) -> None:
     if _sd is not None:
@@ -49,7 +51,7 @@ def setup_ir_leds(pins: list[int], brightness: int) -> None:
         logger.warning("IR LED setup failed: %s (non-fatal on dev hardware)", exc)
 
 
-def run(config: dict, use_webcam: bool, debug: bool) -> None:
+def run(config: dict, use_webcam: bool, debug: bool, tcp_port: int = 0) -> None:
     from calibration import CalibrationManager
     from camera import CameraCapture, WebcamCapture
     from detector import PCRDetector
@@ -117,7 +119,10 @@ def run(config: dict, use_webcam: bool, debug: bool) -> None:
         else:
             logger.warning("Unknown command: %s", cmd)
 
-    serial = SerialProtocol(on_command=on_command)
+    serial = SerialProtocol(
+        on_command=on_command,
+        tcp_port=tcp_port,
+    )
     serial.start()
 
     # --- IR LEDs ---
@@ -291,6 +296,11 @@ def main() -> None:
     )
     parser.add_argument("--webcam", action="store_true", help="Use webcam instead of Pi camera (dev mode)")
     parser.add_argument("--debug", action="store_true", help="Stream annotated frames as MJPEG on port 8080")
+    parser.add_argument(
+        "--tcp-port", type=int, default=None,
+        help="Unauthenticated TCP command port for dev tools, 0 = off "
+             f"(default: config value, or {DEBUG_TCP_PORT} with --debug)",
+    )
     parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
     args = parser.parse_args()
 
@@ -301,7 +311,15 @@ def main() -> None:
     )
 
     config = load_config(args.config)
-    run(config, use_webcam=args.webcam, debug=args.debug)
+
+    # The TCP link has no authentication, so it stays off unless asked for.
+    tcp_port = args.tcp_port
+    if tcp_port is None:
+        tcp_port = config.get("serial", {}).get("tcp_port", 0)
+        if args.debug and not tcp_port:
+            tcp_port = DEBUG_TCP_PORT
+
+    run(config, use_webcam=args.webcam, debug=args.debug, tcp_port=tcp_port)
 
 
 if __name__ == "__main__":

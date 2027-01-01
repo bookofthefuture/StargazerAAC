@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import select
+import socket
 import threading
 from typing import Callable, Optional
 
@@ -29,15 +31,19 @@ class SerialProtocol:
         device_path: str = SERIAL_DEVICE,
         baud_rate: int = 115200,
         on_command: Optional[Callable[[dict], None]] = None,
+        tcp_port: int = 0,
     ):
         self.device_path = device_path
         self.baud_rate = baud_rate
         self.on_command = on_command
+        self._tcp_port = tcp_port
 
         self._file = None
         self._reader_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._logged_unavailable = False
+        self._tcp_sockets: list = []
+        self._tcp_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # Connection management
@@ -49,6 +55,8 @@ class SerialProtocol:
         self._open()
         self._reader_thread = threading.Thread(target=self._read_loop, daemon=True, name="serial-reader")
         self._reader_thread.start()
+        if self._tcp_port:
+            threading.Thread(target=self._tcp_server_loop, daemon=True, name="tcp-server").start()
         logger.info("Serial protocol started on %s", self.device_path)
 
     def stop(self) -> None:
@@ -119,14 +127,101 @@ class SerialProtocol:
     # ------------------------------------------------------------------
 
     def send(self, event: dict) -> None:
-        """Serialise and send an event dict. Non-blocking best-effort."""
-        if self._file is None:
-            return
+        """Serialise and send an event dict to serial and all TCP clients."""
+        line = json.dumps(event, separators=(",", ":")) + "\n"
+        if self._file is not None:
+            try:
+                self._file.write(line)
+            except OSError as exc:
+                logger.debug("Serial write error (suppressed): %s", exc)
+        encoded = line.encode()
+        with self._tcp_lock:
+            for sock in list(self._tcp_sockets):
+                # Sockets are non-blocking: this runs in the tracking loop, so
+                # a client that can't keep up is dropped rather than waited on.
+                try:
+                    ok = sock.send(encoded) == len(encoded)
+                except OSError:
+                    ok = False
+                if not ok:
+                    logger.warning("Dropping stalled or disconnected TCP client")
+                    self._tcp_sockets.remove(sock)
+                    try:
+                        # Wakes the reader thread, which closes the socket.
+                        sock.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+    # ------------------------------------------------------------------
+    # TCP server
+    # ------------------------------------------------------------------
+
+    def _tcp_server_loop(self) -> None:
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            line = json.dumps(event, separators=(",", ":")) + "\n"
-            self._file.write(line)
+            srv.bind(("0.0.0.0", self._tcp_port))
+            srv.listen(4)
         except OSError as exc:
-            logger.debug("Serial write error (suppressed): %s", exc)
+            logger.error("TCP command server unavailable on port %d: %s", self._tcp_port, exc)
+            srv.close()
+            return
+        srv.settimeout(1.0)
+        logger.info("TCP command server on port %d", self._tcp_port)
+        while not self._stop_event.is_set():
+            try:
+                conn, addr = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            conn.setblocking(False)
+            logger.info("TCP client connected: %s", addr)
+            with self._tcp_lock:
+                self._tcp_sockets.append(conn)
+            threading.Thread(
+                target=self._tcp_reader, args=(conn,), daemon=True, name="tcp-reader"
+            ).start()
+        srv.close()
+
+    def _tcp_reader(self, conn) -> None:
+        buf = ""
+        try:
+            while not self._stop_event.is_set():
+                readable, _, _ = select.select([conn], [], [], 1.0)
+                if not readable:
+                    continue
+                data = conn.recv(4096)
+                if not data:
+                    break
+                buf += data.decode("utf-8", errors="replace")
+                while "\n" in buf:
+                    line, buf = buf.split("\n", 1)
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        msg = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if self.on_command is not None:
+                        try:
+                            self.on_command(msg)
+                        except Exception as exc:
+                            logger.error("TCP command error: %s", exc)
+        except OSError:
+            pass
+        finally:
+            with self._tcp_lock:
+                try:
+                    self._tcp_sockets.remove(conn)
+                except ValueError:
+                    pass
+            try:
+                conn.close()
+            except OSError:
+                pass
+            logger.info("TCP client disconnected")
 
     def send_tracking(
         self,
