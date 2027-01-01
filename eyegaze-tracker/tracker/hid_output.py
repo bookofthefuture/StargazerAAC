@@ -32,14 +32,18 @@ class HIDOutput:
     def __init__(self, device_path: str = HID_DEVICE):
         self.device_path = device_path
         self._fd: Optional[int] = None
+        self._logged_unavailable = False
 
     def _open(self) -> bool:
         try:
             self._fd = os.open(self.device_path, os.O_WRONLY)
+            self._logged_unavailable = False
             logger.info("Opened HID device %s", self.device_path)
             return True
         except OSError as exc:
-            logger.warning("Cannot open HID device %s: %s", self.device_path, exc)
+            if not self._logged_unavailable:
+                logger.warning("Cannot open HID device %s: %s", self.device_path, exc)
+                self._logged_unavailable = True
             return False
 
     def _close(self) -> None:
